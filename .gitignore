@@ -30,6 +30,10 @@ dist\
 
 venv/
 venv\
+.venv/
+node_modules/
+target/
+.pytest_cache/
 
 # Secrets and configs
 .env
