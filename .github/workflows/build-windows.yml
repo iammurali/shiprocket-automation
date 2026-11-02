@@ -1,0 +1,63 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pdf_gui.py
+      - build_windows.py
+      - requirements.txt
+      - Logo.png
+      - .github/workflows/build-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # build_windows.py prints characters the default Windows console encoding rejects
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build
+        run: python build_windows.py
+
+      - name: Check the app starts
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath dist\PDF_Label_Processor.exe -PassThru
+          Start-Sleep -Seconds 30
+          if ($app.HasExited) { throw "App exited early with code $($app.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $image.Save("windows-screenshot.png")
+          } catch {
+            Write-Warning "Could not take a screenshot: $_"
+          }
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDF_Label_Processor-windows
+          path: dist/PDF_Label_Processor.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshot
+          path: windows-screenshot.png
+          if-no-files-found: warn
