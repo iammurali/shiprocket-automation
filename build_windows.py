@@ -121,6 +121,7 @@ def build_application():
         '--onefile',
         '--windowed',
         '--name=PDF_Label_Processor',
+        f'--add-data=Logo.png{os.pathsep}.',
         'pdf_gui.py'
     ]
     
