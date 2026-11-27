@@ -856,6 +856,57 @@ class WindowsStylePDFProcessor:
         products = []
         lines = text.splitlines()
 
+        # Newer Delhivery labels combine several line items into one Product Name
+        # cell, for example:
+        # Tulir Naturals - Massager Potli (2), Tulir Naturals - Varico Oil (1),
+        # Tulir Naturals Oil 100ml (1)
+        compact_patterns = (
+            (0, 'Tulir Naturals Oil 100ml',
+             re.compile(r'(?i)tulir\s+naturals(?:\s*(?:-|:)\s*)?(?:oil)?\s*100\s*ml|oil\s*100\s*ml')),
+            (1, 'Tulir Naturals - Massager Potli',
+             re.compile(r'(?i)tulir\s+naturals(?:\s*(?:-|:)\s*)?(?:massager\s*)?potli|(?:massager\s*)?potli')),
+            (2, 'Tulir Naturals - Varico Oil',
+             re.compile(r'(?i)tulir\s+naturals(?:\s*(?:-|:)\s*)?varico(?:\s+oil)?|varico(?:\s+oil)?')),
+        )
+
+        compact_matches = []
+        for family_code, product_name, pattern in compact_patterns:
+            matches = list(pattern.finditer(text))
+            if not matches:
+                continue
+
+            family_qty = 0
+            for match in matches:
+                quantity = 1
+                following = text[match.end():match.end() + 45]
+
+                explicit_quantity = re.search(
+                    r'(?i)^\s*\(\s*(\d+)\s*\)|'
+                    r'^\s*(?:-|:|\u2013|\u2014)\s*(\d+)\b|'
+                    r'^\s*(?:x|qty|quantity)\s*[:\-]?\s*(\d+)\b',
+                    following
+                )
+                if explicit_quantity:
+                    quantity = int(next(group for group in explicit_quantity.groups() if group is not None))
+                else:
+                    # Repeated product names represent an explicit quantity in
+                    # labels that do not include a separate quantity suffix.
+                    quantity = len(matches)
+
+                family_qty = max(family_qty, quantity)
+
+            compact_matches.append((family_code, family_qty, product_name))
+
+        # Only use the compact parser when it finds multiple families. This
+        # avoids overriding the established single-item/SKU extraction.
+        if len(compact_matches) > 1:
+            for family_code, qty, product_name in compact_matches:
+                product_key = (family_code, qty, product_name)
+                if product_key not in seen:
+                    seen.add(product_key)
+                    products.append(product_key)
+            return products
+
         def assign_family(product_label):
             normalized = product_label.lower()
             if 'potli' in normalized:
